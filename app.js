@@ -514,7 +514,7 @@ function renderSpaceCalendar() {
     const date = addDays(app.data.focusWeekStart, index);
     return sum + calendarStudentShiftItems(day, date, visibleSpaceSet, context.workerFilter).length;
   }, 0);
-  const staffStatusRows = DAYS.flatMap((day, index) => staffStatusesForDate(addDays(app.data.focusWeekStart, index)));
+  const staffStatusRows = DAYS.flatMap((day, index) => calendarStaffStatusesForDate(addDays(app.data.focusWeekStart, index), context.spaceFilter));
   const staffCoverageAssignments = staffCoverageAssignmentsForWeek().filter((assignment) => visibleSpaceSet.has(assignment.space));
   const activeStaffStatuses = staffStatusRows.filter((record) => record.status !== "Not Set").length;
   const staffCoverageNeeds = staffStatusRows.filter((record) => record.coverageNeeded).length;
@@ -671,7 +671,7 @@ function combinedSpaceCalendarDay(day, date, context) {
       </div>
       <div class="calendar-section">
         <h4>Staff Status</h4>
-        ${combinedStaffStatusList(date, context.visibleSpaceSet)}
+        ${combinedStaffStatusList(date, context.visibleSpaceSet, context.spaceFilter)}
       </div>
       <div class="calendar-section">
         <h4>Events</h4>
@@ -681,8 +681,8 @@ function combinedSpaceCalendarDay(day, date, context) {
   `;
 }
 
-function combinedStaffStatusList(date, visibleSpaceSet = null) {
-  const statuses = staffStatusesForDate(date);
+function combinedStaffStatusList(date, visibleSpaceSet = null, spaceFilter = "") {
+  const statuses = calendarStaffStatusesForDate(date, spaceFilter);
   const active = statuses.filter((record) => record.status !== "Not Set");
   const unset = statuses.filter((record) => record.status === "Not Set");
   const assignments = staffCoverageAssignmentsForDate(date).filter((assignment) => !visibleSpaceSet || visibleSpaceSet.has(assignment.space));
@@ -899,6 +899,10 @@ function staffStatusPanel() {
 
 function staffStatusesForSelectedDate() {
   return staffStatusesForDate(app.data.focusDate);
+}
+
+function calendarStaffStatusesForDate(date, spaceFilter = "") {
+  return staffStatusesForDate(date).filter((record) => !spaceFilter || record.space === spaceFilter);
 }
 
 function staffStatusesForDate(date) {
@@ -1554,7 +1558,7 @@ function combinedSpaceCalendarSnapshotDay(context, day, date) {
     meta: `${shift.space} | ${formatTime(shift.start)}-${formatTime(shift.end)}`,
     detail: calendarShiftRoleLabel(shift.type)
   }));
-  const staffStatuses = staffStatusesForDate(date);
+  const staffStatuses = calendarStaffStatusesForDate(date, context.spaceFilter);
   const activeStaff = staffStatuses
     .filter((record) => record.status !== "Not Set")
     .map((record) => ({

@@ -191,11 +191,11 @@ const STAFF_STATUS_PEOPLE = [
   "Matthew Kohlbeck",
   "Paula Alvarado",
   "Lynn Romero",
-  "Dania Alcala-Calvillo"
+  "Dania Alcala-Calvillo",
+  "Sarah Zarr"
 ];
 const STAFF_COVERAGE_ASSIGNEES = [
   ...STAFF_STATUS_PEOPLE,
-  "Sarah Zarr",
   "Eric Heimbecker",
   "Jesus Ledezma",
   "Matt Beard",

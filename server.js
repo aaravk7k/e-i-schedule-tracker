@@ -41,6 +41,9 @@ const CURRENT_SEED_VERSION = "pbis-summer-2026-june-bookings-0604";
 const CONFIGURED_STUDENT_WEEKLY_HOUR_LIMIT = Number(process.env.STUDENT_WEEKLY_HOUR_LIMIT || "");
 const SUMMER_WEEKLY_HOUR_LIMIT = 40;
 const FALL_WEEKLY_HOUR_LIMIT = 20;
+const WINTER_BREAK_START = "2026-12-14";
+const WINTER_BREAK_END_EXCLUSIVE = "2027-01-11";
+const WINTER_BREAK_WEEKLY_HOUR_LIMIT = 40;
 const DEFAULT_LONG_SHIFT_BREAK_MINUTES = 60;
 const LONG_SHIFT_BREAK_THRESHOLD_MINUTES = 9 * 60;
 const NO_UNPAID_BREAK_OVERRIDE_MINUTES = 10 * 60;
@@ -1310,6 +1313,10 @@ function publicWorker(worker, forStaff, focusWeekStart = db.focusWeekStart) {
 }
 
 function weeklyHourLimitFor(weekStart = db?.focusWeekStart || SOURCE_WEEK_START) {
+  // This dated exception takes precedence over the global term-time limit.
+  if (weekStart >= WINTER_BREAK_START && weekStart < WINTER_BREAK_END_EXCLUSIVE) {
+    return WINTER_BREAK_WEEKLY_HOUR_LIMIT;
+  }
   const defaultLimit = weekStart >= FALL_SCHEDULE_START ? FALL_WEEKLY_HOUR_LIMIT : SUMMER_WEEKLY_HOUR_LIMIT;
   if (!Number.isFinite(CONFIGURED_STUDENT_WEEKLY_HOUR_LIMIT) || CONFIGURED_STUDENT_WEEKLY_HOUR_LIMIT <= 0) {
     return defaultLimit;

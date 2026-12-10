@@ -1936,11 +1936,12 @@ function ensureFallStudentSchedules(appDb) {
 }
 
 function ensureWinterStudentSchedules(appDb) {
+  repairWinterChaitanyaDuplicate(appDb);
   appDb.migrations ||= {};
   const key = "winter-student-schedules-2026-v1";
   if (appDb.migrations[key]) return;
   appDb.workers ||= [];
-  let chaitanya = appDb.workers.find((worker) => worker.id === "chaitanya-reddy" || /\bchaitanya\b/i.test(worker.name));
+  let chaitanya = appDb.workers.find((worker) => worker.id === "chaitanya-reddy" || /\bchai(?:t|th)anya\b/i.test(worker.name));
   if (!chaitanya) {
     chaitanya = { id: "chaitanya-reddy", name: "Chaitanya Reddy", role: "Student Worker", initials: "CR", supervisor: "Unassigned", primarySpaces: ["850PBC"], skills: ["coverage"], availability: [] };
     appDb.workers.push(chaitanya);
@@ -1965,6 +1966,35 @@ function ensureWinterStudentSchedules(appDb) {
     worker.availability.sort(sortScheduleSlots);
   }
   appDb.migrations[key] = new Date().toISOString();
+}
+
+function repairWinterChaitanyaDuplicate(appDb) {
+  const workers = appDb.workers || [];
+  const added = workers.find((worker) => worker.id === "chaitanya-reddy");
+  const originals = workers.filter((worker) => worker.id !== "chaitanya-reddy" && /\bchai(?:t|th)anya\b/i.test(worker.name));
+  // Only repair the fallback introduced by the winter schedule, with one clear match.
+  if (!added || originals.length !== 1 || !(added.availability || []).some((item) => item.source === "Winter break 2026 student schedule")) return;
+  const original = originals[0];
+  original.availability ||= [];
+  for (const item of added.availability || []) {
+    const existing = original.availability.find((other) => other.date === item.date && other.day === item.day && other.space === item.space && other.start === item.start && other.end === item.end);
+    if (!existing) original.availability.push(item);
+    else if (item.excludedDates) existing.excludedDates = [...new Set([...(existing.excludedDates || []), ...item.excludedDates])];
+  }
+  original.availability.sort(sortScheduleSlots);
+  original.skills = [...new Set([...(original.skills || []), ...(added.skills || [])])];
+  original.primarySpaces = [...new Set([...(original.primarySpaces || []), ...(added.primarySpaces || [])])];
+  // Keep existing logins and records; change only references to the fallback ID.
+  function reconnect(value) {
+    if (!value || typeof value !== "object") return;
+    for (const [key, child] of Object.entries(value)) {
+      if (["workerId", "assignedTo", "coverageAssignedTo"].includes(key) && child === added.id) value[key] = original.id;
+      else if (key === "deniedBy" && Array.isArray(child)) value[key] = [...new Set(child.map((id) => id === added.id ? original.id : id))];
+      else if (typeof child === "object") reconnect(child);
+    }
+  }
+  reconnect(appDb);
+  appDb.workers = workers.filter((worker) => worker !== added);
 }
 
 function ensureNoUnpaidBreakOverrides(appDb) {

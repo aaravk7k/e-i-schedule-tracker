@@ -151,7 +151,14 @@ const FALL_STUDENT_SCHEDULES = {
     { day: "Friday", space: "The Studios", start: "11:00", end: "17:00" }
   ]
 };
-const OBSERVED_CLOSED_DATES = ["2026-07-03", "2026-09-07"];
+// ASU official holiday schedule: https://cfo.asu.edu/holiday-schedule
+const OBSERVED_CLOSED_DATES = ["2026-07-03", "2026-09-07", "2026-12-24", "2026-12-25", "2027-01-01"];
+const WINTER_STUDENT_SPACES = {
+  "chaitanya-reddy": "850PBC",
+  shreyas: "The Studios",
+  "deepinderjit-singh": "ACIC",
+  daksh: "The Studios"
+};
 const FY27_ACIC_MANUAL_EVENT_SOURCE = "FY27 ACIC manual schedule";
 const FY27_ACIC_MANUAL_EVENTS_MIGRATION_KEY = "fy27-acic-manual-events-v1";
 const FY27_ACIC_MANUAL_EVENTS = [
@@ -1336,6 +1343,7 @@ function publicScheduleSlot(slotItem, forStaff) {
     paidHours: paidHoursForScheduleItem(slotItem)
   };
   if (slotItem.date) visible.date = slotItem.date;
+  if (slotItem.excludedDates) visible.excludedDates = slotItem.excludedDates;
   if (forStaff && slotItem.unpaidBreakMinutes !== undefined) {
     visible.unpaidBreakMinutes = slotItem.unpaidBreakMinutes;
   }
@@ -1527,6 +1535,7 @@ function createInitialDb() {
   ensureDakshWorker(initial);
   ensureAugustUsualSchedules(initial);
   ensureFallStudentSchedules(initial);
+  ensureWinterStudentSchedules(initial);
   ensureNoUnpaidBreakOverrides(initial);
   ensureFy27AcicManualEvents(initial);
   ensureCoverageRequestsForFocusWeek(initial);
@@ -1596,6 +1605,7 @@ function migrateDb(appDb) {
   ensureDakshWorker(appDb);
   ensureAugustUsualSchedules(appDb);
   ensureFallStudentSchedules(appDb);
+  ensureWinterStudentSchedules(appDb);
   ensureFy27AcicManualEvents(appDb);
   appDb.workers.forEach((worker) => {
     worker.skills = normalizeSkillList(worker.skills || []);
@@ -1898,6 +1908,7 @@ function ensureFallStudentSchedules(appDb) {
     );
 
     for (let date = FALL_SCHEDULE_START; date <= FALL_SCHEDULE_END; date = addDays(date, 1)) {
+      if (WINTER_STUDENT_SPACES[workerId] && date >= WINTER_BREAK_START && date < WINTER_BREAK_END_EXCLUSIVE) continue;
       const day = dayFromDate(date);
       const dayTemplates = templates.filter((template) => template.day === day);
       if (!dayTemplates.length) continue;
@@ -1922,6 +1933,38 @@ function ensureFallStudentSchedules(appDb) {
 
     worker.availability.sort(sortScheduleSlots);
   });
+}
+
+function ensureWinterStudentSchedules(appDb) {
+  appDb.migrations ||= {};
+  const key = "winter-student-schedules-2026-v1";
+  if (appDb.migrations[key]) return;
+  appDb.workers ||= [];
+  let chaitanya = appDb.workers.find((worker) => worker.id === "chaitanya-reddy" || /\bchaitanya\b/i.test(worker.name));
+  if (!chaitanya) {
+    chaitanya = { id: "chaitanya-reddy", name: "Chaitanya Reddy", role: "Student Worker", initials: "CR", supervisor: "Unassigned", primarySpaces: ["850PBC"], skills: ["coverage"], availability: [] };
+    appDb.workers.push(chaitanya);
+  }
+  const assignments = { ...WINTER_STUDENT_SPACES };
+  delete assignments["chaitanya-reddy"];
+  assignments[chaitanya.id] = "850PBC";
+  for (const [workerId, spaceName] of Object.entries(assignments)) {
+    const worker = appDb.workers.find((item) => item.id === workerId);
+    if (!worker) throw new Error(`Missing winter schedule worker: ${workerId}`);
+    worker.availability = (worker.availability || []).filter((item) => !item.date || item.date < WINTER_BREAK_START || item.date >= WINTER_BREAK_END_EXCLUSIVE);
+    for (let date = WINTER_BREAK_START; date < WINTER_BREAK_END_EXCLUSIVE; date = addDays(date, 1)) {
+      const day = dayFromDate(date);
+      // Preserve recurring schedules outside the break without overlapping winter shifts.
+      worker.availability.filter((item) => !item.date && item.day === day).forEach((item) => {
+        item.excludedDates = [...new Set([...(item.excludedDates || []), date])];
+      });
+      if (!DAYS.slice(0, 5).includes(day)) continue;
+      if (OBSERVED_CLOSED_DATES.includes(date) || isClosedDate(appDb.spaces.find((space) => space.name === spaceName), date)) continue;
+      worker.availability.push({ ...slot(day, spaceName, "08:00", "17:00", "Winter break 2026 student schedule", date), unpaidBreakMinutes: 60 });
+    }
+    worker.availability.sort(sortScheduleSlots);
+  }
+  appDb.migrations[key] = new Date().toISOString();
 }
 
 function ensureNoUnpaidBreakOverrides(appDb) {
@@ -3920,11 +3963,14 @@ function applyBreakOverride(slotItem, breakMinutes) {
 }
 
 function scheduleItemInWeek(item, weekStart = db?.focusWeekStart || SOURCE_WEEK_START) {
+  const scheduledDate = item.date || addDays(weekStart, DAYS.indexOf(item.day));
+  if (item.excludedDates?.includes(scheduledDate)) return false;
   if (!item.date) return true;
   return isDateInFocusWeek(item.date, weekStart);
 }
 
 function scheduleItemMatchesDate(item, day, date) {
+  if (item.excludedDates?.includes(date)) return false;
   if (item.day !== day) return false;
   return !item.date || item.date === date;
 }

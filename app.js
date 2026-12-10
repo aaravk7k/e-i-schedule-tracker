@@ -3120,6 +3120,7 @@ function scheduleItemInFocusWeek(item) {
 }
 
 function scheduleItemMatchesDate(item, day, date) {
+  if (item.excludedDates?.includes(date)) return false;
   return item.day === day && (!item.date || item.date === date);
 }
 
